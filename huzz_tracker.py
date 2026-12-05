@@ -1,11 +1,15 @@
-"""HUZZ HUZZ HUZZ! Two-Hand Gesture Recognition Tracker.
+"""HUZZ HUZZ HUZZ! Signature Pose Tracker.
 
-Tracks up to two hands simultaneously using OpenCV and MediaPipe Tasks
-(HandLandmarker). Triggers a bold green "HUZZ HUZZ HUZZ!" overlay, a console
-print, and pygame audio playback (huzz_huzz_huzz.mp3 or huzz.mp3) whenever a
-hand raises its index and middle fingers above their middle joints.
+Detects the signature two-hand HUZZ pose (and its mirror):
+- One flat/open hand held upright (vertical, fingers pointing up)
+- The other flat/open hand held flat/horizontally, pointing toward the upright hand
+
+A single open palm, two upright palms, or two horizontal hands will NOT trigger it.
+Displays a bold green "HUZZ HUZZ HUZZ!" overlay, prints to the console, and
+plays huzz_huzz_huzz.mp3 (or huzz.mp3) once per pose trigger.
 """
 
+import math
 from pathlib import Path
 import sys
 import time
@@ -25,9 +29,13 @@ MODEL_PATH = BASE_DIR / "hand_landmarker.task"
 SOUND_CANDIDATES = (BASE_DIR / "huzz_huzz_huzz.mp3", BASE_DIR / "huzz.mp3")
 
 # MediaPipe Hand Landmark indices
-INDEX_FINGER_PIP = 6
-INDEX_FINGER_TIP = 8
-MIDDLE_FINGER_PIP = 10
+WRIST = 0
+FINGER_PAIRS = (
+    (8, 6),    # Index (tip, pip)
+    (12, 10),  # Middle (tip, pip)
+    (16, 14),  # Ring (tip, pip)
+    (20, 18),  # Pinky (tip, pip)
+)
 MIDDLE_FINGER_TIP = 12
 
 
@@ -61,18 +69,63 @@ def load_huzz_sound():
         return None
 
 
-def is_huzz_gesture(hand_landmarks) -> bool:
-    """Return True if both index and middle fingertips are above their PIP joints."""
-    index_tip = hand_landmarks[INDEX_FINGER_TIP]
-    index_pip = hand_landmarks[INDEX_FINGER_PIP]
-    middle_tip = hand_landmarks[MIDDLE_FINGER_TIP]
-    middle_pip = hand_landmarks[MIDDLE_FINGER_PIP]
+def _dist(a, b) -> float:
+    return math.hypot(a.x - b.x, a.y - b.y)
 
-    # In image coordinates, smaller y means higher on the frame.
-    index_raised = index_tip.y < index_pip.y
-    middle_raised = middle_tip.y < middle_pip.y
 
-    return index_raised and middle_raised
+def is_open_hand(hand_landmarks) -> bool:
+    """Rotation-invariant check that at least 3 of 4 fingers are extended."""
+    wrist = hand_landmarks[WRIST]
+    extended = 0
+    for tip_idx, pip_idx in FINGER_PAIRS:
+        if _dist(wrist, hand_landmarks[tip_idx]) > _dist(wrist, hand_landmarks[pip_idx]) * 1.15:
+            extended += 1
+    return extended >= 3
+
+
+def classify_hand_orientation(hand_landmarks) -> str:
+    """Return 'vertical', 'horizontal', or 'other' for an open hand."""
+    if not is_open_hand(hand_landmarks):
+        return "other"
+
+    wrist = hand_landmarks[WRIST]
+    tip = hand_landmarks[MIDDLE_FINGER_TIP]
+    dx = tip.x - wrist.x
+    dy = tip.y - wrist.y  # negative means pointing up
+
+    if dy < -0.06 and abs(dy) > abs(dx) * 0.8:
+        return "vertical"
+    if abs(dx) > 0.06 and abs(dx) > abs(dy) * 1.25:
+        return "horizontal"
+    return "other"
+
+
+def points_toward(horiz_hand, vert_hand) -> bool:
+    """Return True if the horizontal hand points toward the vertical hand."""
+    h_wrist = horiz_hand[WRIST]
+    h_tip = horiz_hand[MIDDLE_FINGER_TIP]
+    v_wrist = vert_hand[WRIST]
+
+    horiz_dx = h_tip.x - h_wrist.x
+    rel_x = v_wrist.x - h_wrist.x
+    return (horiz_dx * rel_x) > 0
+
+
+def is_huzz_pose(hands_landmarks) -> tuple[bool, list[str]]:
+    """Detect the HUZZ pose or its mirror: 1 vertical open hand + 1 horizontal hand pointing at it."""
+    orientations = [classify_hand_orientation(lm) for lm in hands_landmarks]
+    if len(hands_landmarks) != 2:
+        return False, orientations
+
+    h0, h1 = hands_landmarks[0], hands_landmarks[1]
+    o0, o1 = orientations[0], orientations[1]
+
+    if o0 == "vertical" and o1 == "horizontal" and points_toward(h1, h0):
+        return True, orientations
+    if o1 == "vertical" and o0 == "horizontal" and points_toward(h0, h1):
+        return True, orientations
+
+    return False, orientations
 
 
 def main() -> None:
@@ -93,7 +146,7 @@ def main() -> None:
         print("Error: Could not open the default webcam.", file=sys.stderr)
         sys.exit(1)
 
-    prev_raised_hands_count = 0
+    was_huzz_active = False
     last_timestamp_ms = -1
 
     landmarker = vision.HandLandmarker.create_from_options(options)
@@ -119,81 +172,66 @@ def main() -> None:
             last_timestamp_ms = timestamp_ms
 
             results = landmarker.detect_for_video(mp_image, timestamp_ms)
+            hands_list = results.hand_landmarks or []
+            huzz_detected, orientations = is_huzz_pose(hands_list)
 
-            total_hands = len(results.hand_landmarks) if results.hand_landmarks else 0
-            raised_hands_count = 0
+            for idx, hand_landmarks in enumerate(hands_list):
+                vision.drawing_utils.draw_landmarks(
+                    frame,
+                    hand_landmarks,
+                    vision.HandLandmarksConnections.HAND_CONNECTIONS,
+                    vision.drawing_styles.get_default_hand_landmarks_style(),
+                    vision.drawing_styles.get_default_hand_connections_style(),
+                )
 
-            if results.hand_landmarks:
-                for idx, hand_landmarks in enumerate(results.hand_landmarks):
-                    vision.drawing_utils.draw_landmarks(
-                        frame,
-                        hand_landmarks,
-                        vision.HandLandmarksConnections.HAND_CONNECTIONS,
-                        vision.drawing_styles.get_default_hand_landmarks_style(),
-                        vision.drawing_styles.get_default_hand_connections_style(),
-                    )
+                wrist = hand_landmarks[WRIST]
+                label_x = max(10, min(frame_w - 160, int(wrist.x * frame_w) - 30))
+                label_y = max(30, min(frame_h - 10, int(wrist.y * frame_h) + 30))
+                role = orientations[idx].upper()
+                cv2.putText(
+                    frame,
+                    role,
+                    (label_x, label_y),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7,
+                    (0, 255, 0) if huzz_detected else (200, 200, 200),
+                    2,
+                    cv2.LINE_AA,
+                )
 
-                    raised = is_huzz_gesture(hand_landmarks)
-                    if raised:
-                        raised_hands_count += 1
-
-                    # Label each tracked hand near its wrist.
-                    hand_label = f"Hand {idx + 1}"
-                    if results.handedness and idx < len(results.handedness) and results.handedness[idx]:
-                        hand_label = results.handedness[idx][0].category_name
-                    wrist = hand_landmarks[0]
-                    label_x = max(10, min(frame_w - 150, int(wrist.x * frame_w) - 30))
-                    label_y = max(30, min(frame_h - 10, int(wrist.y * frame_h) + 30))
-                    cv2.putText(
-                        frame,
-                        f"{hand_label}: {'HUZZ' if raised else 'Ready'}",
-                        (label_x, label_y),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.7,
-                        (0, 255, 0) if raised else (200, 200, 200),
-                        2,
-                        cv2.LINE_AA,
-                    )
-
-            # Status bar showing live two-hand tracking count.
             cv2.putText(
                 frame,
-                f"Hands tracked: {total_hands}/2 | Raised: {raised_hands_count}/2",
+                f"Hands: {len(hands_list)}/2 | Pose: {'HUZZ!' if huzz_detected else '1 Vertical + 1 Horizontal'}",
                 (20, frame_h - 20),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.7,
-                (255, 255, 255),
+                (0, 255, 0) if huzz_detected else (255, 255, 255),
                 2,
                 cv2.LINE_AA,
             )
 
-            if raised_hands_count > 0:
-                overlay_text = (
-                    "HUZZ HUZZ HUZZ! (2 HANDS)"
-                    if raised_hands_count == 2
-                    else "HUZZ HUZZ HUZZ!"
-                )
+            if huzz_detected:
                 cv2.putText(
                     frame,
-                    overlay_text,
+                    "HUZZ HUZZ HUZZ!",
                     (40, 80),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    1.4 if raised_hands_count == 2 else 1.6,
+                    1.6,
                     (0, 255, 0),
                     4,
                     cv2.LINE_AA,
                 )
 
-                # Trigger once each time a new hand is raised (hand 1 or hand 2).
-                if raised_hands_count > prev_raised_hands_count:
-                    print(overlay_text, flush=True)
+                # Trigger once per pose hold (reset when pose is released).
+                if not was_huzz_active:
+                    print("HUZZ HUZZ HUZZ!", flush=True)
                     if huzz_sound is not None:
                         huzz_sound.stop()
                         huzz_sound.play()
 
-            prev_raised_hands_count = raised_hands_count
+            was_huzz_active = huzz_detected
 
-            cv2.imshow("HUZZ HUZZ HUZZ! Two-Hand Gesture Tracker", frame)
+            cv2.imshow("HUZZ HUZZ HUZZ! Pose Tracker", frame)
 
             # Exit cleanly when 'q' is pressed.
             if cv2.waitKey(1) & 0xFF == ord("q"):
