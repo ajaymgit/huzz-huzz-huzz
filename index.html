@@ -198,12 +198,13 @@
 <body>
   <header>
     <h1>HUZZ HUZZ HUZZ!</h1>
-    <p>Hold one flat hand upright and the other flat hand horizontally pointing toward it (or the mirror) to trigger the sound.</p>
+    <p>Hold one hand upright (vertical) and the other hand sideways (horizontal)—on either side—to trigger the sound.</p>
   </header>
 
   <div class="controls">
     <button id="startBtn" class="primary">Start Camera</button>
     <button id="stopBtn" disabled>Stop</button>
+    <button id="testSoundBtn">Test Sound</button>
     <label class="file-label">
       Upload Custom Sound (.mp3/.wav)
       <input id="audioInput" type="file" accept="audio/*" />
@@ -225,7 +226,7 @@
   </div>
 
   <div class="hint-card">
-    <strong>How to trigger:</strong> Hold <strong>one flat hand upright</strong> (fingers pointing up) and your <strong>other flat hand horizontal</strong> pointing toward it—works on either side (mirrored). Plain open palms or two upright hands won't trigger it.
+    <strong>How to trigger:</strong> Hold <strong>one hand upright</strong> and your <strong>other hand sideways/horizontal</strong> (either side works, relaxed angles accepted). Plain single palms or two upright hands won't trigger it.
   </div>
 
   <script type="module">
@@ -240,6 +241,7 @@
     const ctx = canvas.getContext("2d");
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
+    const testSoundBtn = document.getElementById("testSoundBtn");
     const audioInput = document.getElementById("audioInput");
     const banner = document.getElementById("banner");
     const placeholder = document.getElementById("placeholder");
@@ -261,51 +263,65 @@
     let running = false;
     let lastVideoTime = -1;
     let wasHuzzActive = false;
+    let missFrames = 0;
     let triggerCount = 0;
 
-    // Auto-load huzz_huzz_huzz.mp3 or huzz.mp3 from the repo
-    let audioEl = null;
-    let audioSourceName = "Built-in chime";
+    // Web Audio API (reliable on Safari & Chrome once unlocked on user click)
+    let audioCtx = null;
+    let decodedBuffer = null;
+    let currentSource = null;
+    let audioSourceName = "Loading audio...";
+    let audioLoadPromise = null;
 
-    async function tryLoadRepoAudio() {
+    function ensureAudioContext() {
+      if (!audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioCtx();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    async function loadAudioFromArrayBuffer(buf, label) {
+      const ac = ensureAudioContext();
+      decodedBuffer = await ac.decodeAudioData(buf.slice(0));
+      audioSourceName = label;
+    }
+
+    async function loadRepoAudio() {
+      if (decodedBuffer) return;
+      ensureAudioContext();
       for (const candidate of ["./huzz_huzz_huzz.mp3", "./huzz.mp3"]) {
         try {
-          const res = await fetch(candidate, { method: "HEAD" });
+          const res = await fetch(candidate);
           if (res.ok) {
-            audioEl = new Audio(candidate);
-            audioSourceName = candidate.replace("./", "");
+            const arr = await res.arrayBuffer();
+            await loadAudioFromArrayBuffer(arr, candidate.replace("./", ""));
             return;
           }
         } catch {
-          // Ignore if missing
+          // Try next candidate
         }
       }
+      audioSourceName = "Built-in chime";
     }
-    tryLoadRepoAudio();
-
-    audioInput.addEventListener("change", (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      audioEl = new Audio(URL.createObjectURL(file));
-      audioSourceName = file.name;
-      statusPill.textContent = `Audio loaded: ${file.name}`;
-    });
 
     function playFallbackChime() {
       try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        const ac = new AudioCtx();
+        const ac = ensureAudioContext();
         const now = ac.currentTime;
         [440, 554.37, 659.25].forEach((freq, i) => {
           const osc = ac.createOscillator();
           const gain = ac.createGain();
           osc.type = "triangle";
           osc.frequency.setValueAtTime(freq, now + i * 0.06);
-          gain.gain.setValueAtTime(0.18, now + i * 0.06);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.2);
+          gain.gain.setValueAtTime(0.25, now + i * 0.06);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.22);
           osc.connect(gain).connect(ac.destination);
           osc.start(now + i * 0.06);
-          osc.stop(now + i * 0.06 + 0.22);
+          osc.stop(now + i * 0.06 + 0.24);
         });
       } catch {
         // Ignore
@@ -313,13 +329,45 @@
     }
 
     function playHuzzAudio() {
-      if (audioEl) {
-        audioEl.currentTime = 0;
-        audioEl.play().catch(() => playFallbackChime());
-      } else {
-        playFallbackChime();
+      const ac = ensureAudioContext();
+      if (decodedBuffer) {
+        try {
+          if (currentSource) {
+            try { currentSource.stop(); } catch {}
+          }
+          const src = ac.createBufferSource();
+          src.buffer = decodedBuffer;
+          src.connect(ac.destination);
+          src.start(0);
+          currentSource = src;
+          return;
+        } catch {
+          // Fall through to chime
+        }
       }
+      playFallbackChime();
     }
+
+    testSoundBtn.addEventListener("click", async () => {
+      ensureAudioContext();
+      if (!audioLoadPromise) audioLoadPromise = loadRepoAudio();
+      await audioLoadPromise;
+      playHuzzAudio();
+      statusPill.textContent = `Played: ${audioSourceName}`;
+    });
+
+    audioInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const arr = await file.arrayBuffer();
+        await loadAudioFromArrayBuffer(arr, file.name);
+        statusPill.textContent = `Audio loaded: ${file.name}`;
+        playHuzzAudio();
+      } catch (err) {
+        statusPill.textContent = `Could not decode audio: ${err.message}`;
+      }
+    });
 
     function dist(a, b) {
       return Math.hypot(a.x - b.x, a.y - b.y);
@@ -329,11 +377,11 @@
       const wrist = lm[WRIST];
       let extended = 0;
       for (const [tipIdx, pipIdx] of FINGER_PAIRS) {
-        if (dist(wrist, lm[tipIdx]) > dist(wrist, lm[pipIdx]) * 1.15) {
+        if (dist(wrist, lm[tipIdx]) > dist(wrist, lm[pipIdx]) * 1.02) {
           extended++;
         }
       }
-      return extended >= 3;
+      return extended >= 2 || dist(wrist, lm[MIDDLE_TIP]) > 0.08;
     }
 
     function classifyOrientation(lm) {
@@ -343,27 +391,20 @@
       const dx = tip.x - wrist.x;
       const dy = tip.y - wrist.y; // negative = pointing up
 
-      if (dy < -0.06 && Math.abs(dy) > Math.abs(dx) * 0.8) return "vertical";
-      if (Math.abs(dx) > 0.06 && Math.abs(dx) > Math.abs(dy) * 1.25) return "horizontal";
+      // Relaxed angle thresholds so natural poses lock in easily
+      if (dy < -0.04 && Math.abs(dy) >= Math.abs(dx) * 0.55) return "vertical";
+      if (Math.abs(dx) > 0.04 && Math.abs(dx) >= Math.abs(dy) * 0.85) return "horizontal";
       return "other";
-    }
-
-    function pointsToward(horizHand, vertHand) {
-      const horizDx = horizHand[MIDDLE_TIP].x - horizHand[WRIST].x;
-      const relX = vertHand[WRIST].x - horizHand[WRIST].x;
-      return horizDx * relX > 0;
     }
 
     function isHuzzPose(hands) {
       const orientations = hands.map(classifyOrientation);
       if (hands.length !== 2) return { active: false, orientations };
 
-      const [h0, h1] = hands;
       const [o0, o1] = orientations;
-
       const match =
-        (o0 === "vertical" && o1 === "horizontal" && pointsToward(h1, h0)) ||
-        (o1 === "vertical" && o0 === "horizontal" && pointsToward(h0, h1));
+        (o0 === "vertical" && o1 === "horizontal") ||
+        (o1 === "vertical" && o0 === "horizontal");
 
       return { active: match, orientations };
     }
@@ -382,12 +423,10 @@
         },
         runningMode: "VIDEO",
         numHands: 2,
-        minHandDetectionConfidence: 0.5,
-        minHandPresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5
+        minHandDetectionConfidence: 0.45,
+        minHandPresenceConfidence: 0.45,
+        minTrackingConfidence: 0.45
       });
-      statusPill.textContent = `Ready • Audio: ${audioSourceName}`;
-      statusPill.classList.add("ready");
     }
 
     function detectLoop() {
@@ -404,7 +443,16 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
         const hands = results.landmarks || [];
-        const { active: huzzDetected, orientations } = isHuzzPose(hands);
+        const { active: rawMatch, orientations } = isHuzzPose(hands);
+
+        // Brief 4-frame grace window so landmark flickers don't cut off or double-fire
+        let huzzDetected = rawMatch;
+        if (rawMatch) {
+          missFrames = 0;
+        } else if (wasHuzzActive && missFrames < 4) {
+          missFrames++;
+          huzzDetected = true;
+        }
 
         // Mirror canvas drawing to match mirrored video
         ctx.save();
@@ -425,7 +473,7 @@
         }
         ctx.restore();
 
-        // Draw unmirrored hand role labels (VERTICAL / HORIZONTAL)
+        // Draw unmirrored hand orientation labels
         ctx.font = "bold 16px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.fillStyle = huzzDetected ? "#00ff66" : "#dce7f3";
         hands.forEach((lm, idx) => {
@@ -453,8 +501,12 @@
 
     startBtn.addEventListener("click", async () => {
       startBtn.disabled = true;
+      // Unlock Web Audio right inside the user click gesture (critical for Safari)
+      ensureAudioContext();
+      if (!audioLoadPromise) audioLoadPromise = loadRepoAudio();
+
       try {
-        await initModel();
+        await Promise.all([initModel(), audioLoadPromise]);
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false
@@ -465,6 +517,7 @@
         running = true;
         stopBtn.disabled = false;
         statusPill.textContent = `Live • Audio: ${audioSourceName}`;
+        statusPill.classList.add("ready");
         detectLoop();
       } catch (err) {
         statusPill.textContent = `Camera error: ${err.message}`;
@@ -486,6 +539,7 @@
       startBtn.disabled = false;
       stopBtn.disabled = true;
       wasHuzzActive = false;
+      missFrames = 0;
       statusPill.textContent = "Stopped";
     });
   </script>
