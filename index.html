@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="HUZZ Tracker" />
+  <link rel="manifest" href="./manifest.webmanifest" />
   <title>HUZZ HUZZ HUZZ! — Live Pose Tracker</title>
   <style>
     :root {
@@ -14,18 +19,27 @@
       --green: #00ff66;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      height: 100%;
+    }
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: radial-gradient(circle at top, #152232 0%, var(--bg) 60%);
       color: var(--text);
-      min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 24px 16px 40px;
-      gap: 18px;
+      padding: max(16px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom));
+      gap: 14px;
     }
 
     header {
@@ -34,7 +48,7 @@
     }
 
     h1 {
-      font-size: clamp(1.7rem, 4vw, 2.5rem);
+      font-size: clamp(1.5rem, 5vw, 2.4rem);
       letter-spacing: 0.04em;
       color: var(--green);
       text-shadow: 0 0 24px rgba(0, 255, 102, 0.35);
@@ -42,16 +56,16 @@
 
     header p {
       color: var(--muted);
-      margin-top: 6px;
-      font-size: 0.96rem;
-      line-height: 1.45;
+      margin-top: 4px;
+      font-size: clamp(0.84rem, 2.8vw, 0.96rem);
+      line-height: 1.4;
     }
 
     .controls {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 10px;
+      gap: 8px;
       width: 100%;
       max-width: 820px;
     }
@@ -60,12 +74,20 @@
       background: var(--card);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 16px;
-      font-size: 0.94rem;
+      border-radius: 12px;
+      padding: 12px 16px;
+      min-height: 46px;
+      font-size: 0.92rem;
       font-weight: 600;
       cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.08s ease;
+    }
+
+    button:active, .file-label:active {
+      transform: scale(0.97);
     }
 
     button:hover, .file-label:hover {
@@ -79,7 +101,7 @@
     }
 
     button.primary:disabled, button:disabled {
-      opacity: 0.55;
+      opacity: 0.5;
       cursor: not-allowed;
     }
 
@@ -94,7 +116,7 @@
       aspect-ratio: 16 / 9;
       background: #05080c;
       border: 1px solid var(--border);
-      border-radius: 16px;
+      border-radius: 18px;
       overflow: hidden;
       box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
     }
@@ -107,21 +129,21 @@
       object-fit: cover;
     }
 
-    video {
+    video.mirrored {
       transform: scaleX(-1);
     }
 
     .banner {
       position: absolute;
-      top: 20px;
+      top: 16px;
       left: 50%;
       transform: translateX(-50%) scale(0.92);
-      background: rgba(5, 16, 10, 0.85);
+      background: rgba(5, 16, 10, 0.88);
       border: 2px solid var(--green);
       color: var(--green);
-      padding: 10px 26px;
+      padding: 10px 22px;
       border-radius: 14px;
-      font-size: clamp(1.3rem, 3.6vw, 2.3rem);
+      font-size: clamp(1.2rem, 5.5vw, 2.3rem);
       font-weight: 900;
       letter-spacing: 0.05em;
       text-shadow: 0 0 18px rgba(0, 255, 102, 0.6);
@@ -139,25 +161,26 @@
 
     .hud {
       position: absolute;
-      left: 14px;
-      right: 14px;
-      bottom: 14px;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
       pointer-events: none;
       z-index: 3;
     }
 
     .pill {
-      background: rgba(11, 15, 20, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(11, 15, 20, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       backdrop-filter: blur(6px);
-      padding: 6px 12px;
+      -webkit-backdrop-filter: blur(6px);
+      padding: 6px 11px;
       border-radius: 999px;
-      font-size: 0.84rem;
+      font-size: 0.8rem;
       color: var(--text);
     }
 
@@ -186,23 +209,67 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 14px 18px;
-      font-size: 0.9rem;
+      padding: 12px 16px;
+      font-size: 0.86rem;
       color: var(--muted);
-      line-height: 1.5;
+      line-height: 1.45;
     }
 
     .hint-card strong { color: var(--text); }
+
+    /* Phone-optimized portrait layout */
+    @media (max-width: 700px) {
+      body {
+        gap: 10px;
+        padding: max(12px, env(safe-area-inset-top)) 10px max(18px, env(safe-area-inset-bottom));
+      }
+
+      .stage {
+        aspect-ratio: auto;
+        height: 62dvh;
+        min-height: 360px;
+        border-radius: 16px;
+      }
+
+      .controls {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .controls #startBtn {
+        grid-column: span 2;
+      }
+
+      .controls .file-label {
+        grid-column: span 2;
+      }
+    }
   </style>
 </head>
 <body>
   <header>
     <h1>HUZZ HUZZ HUZZ!</h1>
-    <p>Hold one hand upright (vertical) and the other hand sideways (horizontal)—on either side—to trigger the sound.</p>
+    <p>1 upright hand + 1 horizontal hand (either side) triggers the sound.</p>
   </header>
+
+  <div class="stage">
+    <video id="webcam" class="mirrored" autoplay playsinline webkit-playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div id="banner" class="banner">HUZZ HUZZ HUZZ!</div>
+    <div id="placeholder" class="placeholder">
+      <strong style="color:#eef4fb;font-size:1.08rem;">Tap "Start Camera" to begin</strong>
+      <span>Works on phone &amp; desktop. Video stays 100% on your device.</span>
+    </div>
+    <div class="hud">
+      <div id="statusPill" class="pill">Ready to start</div>
+      <div id="countPill" class="pill">Hands: 0/2 • Triggers: 0</div>
+    </div>
+  </div>
 
   <div class="controls">
     <button id="startBtn" class="primary">Start Camera</button>
+    <button id="flipBtn" disabled>Flip Camera</button>
     <button id="stopBtn" disabled>Stop</button>
     <button id="testSoundBtn">Test Sound</button>
     <label class="file-label">
@@ -211,22 +278,8 @@
     </label>
   </div>
 
-  <div class="stage">
-    <video id="webcam" autoplay playsinline muted></video>
-    <canvas id="overlay"></canvas>
-    <div id="banner" class="banner">HUZZ HUZZ HUZZ!</div>
-    <div id="placeholder" class="placeholder">
-      <strong style="color:#eef4fb;font-size:1.1rem;">Click "Start Camera" to begin</strong>
-      <span>Runs 100% locally in your browser — your video never leaves your device.</span>
-    </div>
-    <div class="hud">
-      <div id="statusPill" class="pill">Model: Loading on start</div>
-      <div id="countPill" class="pill">Hands: 0/2 • Triggers: 0</div>
-    </div>
-  </div>
-
   <div class="hint-card">
-    <strong>How to trigger:</strong> Hold <strong>one hand upright</strong> and your <strong>other hand sideways/horizontal</strong> (either side works, relaxed angles accepted). Plain single palms or two upright hands won't trigger it.
+    <strong>Phone tip:</strong> Turn off Silent Mode on iPhone to hear audio, and tap <strong>Share → Add to Home Screen</strong> to save it like an app.
   </div>
 
   <script type="module">
@@ -241,6 +294,7 @@
     const ctx = canvas.getContext("2d");
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
+    const flipBtn = document.getElementById("flipBtn");
     const testSoundBtn = document.getElementById("testSoundBtn");
     const audioInput = document.getElementById("audioInput");
     const banner = document.getElementById("banner");
@@ -261,12 +315,13 @@
     let stream = null;
     let rafId = null;
     let running = false;
+    let facingMode = "user"; // "user" (front) or "environment" (rear)
     let lastVideoTime = -1;
     let wasHuzzActive = false;
     let missFrames = 0;
     let triggerCount = 0;
 
-    // Web Audio API (reliable on Safari & Chrome once unlocked on user click)
+    // Web Audio API (reliable on iOS Safari, Android Chrome & desktop once unlocked on tap)
     let audioCtx = null;
     let decodedBuffer = null;
     let currentSource = null;
@@ -353,6 +408,7 @@
       if (!audioLoadPromise) audioLoadPromise = loadRepoAudio();
       await audioLoadPromise;
       playHuzzAudio();
+      if (navigator.vibrate) navigator.vibrate(80);
       statusPill.textContent = `Played: ${audioSourceName}`;
     });
 
@@ -362,10 +418,10 @@
       try {
         const arr = await file.arrayBuffer();
         await loadAudioFromArrayBuffer(arr, file.name);
-        statusPill.textContent = `Audio loaded: ${file.name}`;
+        statusPill.textContent = `Audio: ${file.name}`;
         playHuzzAudio();
       } catch (err) {
-        statusPill.textContent = `Could not decode audio: ${err.message}`;
+        statusPill.textContent = `Audio error: ${err.message}`;
       }
     });
 
@@ -389,9 +445,8 @@
       const wrist = lm[WRIST];
       const tip = lm[MIDDLE_TIP];
       const dx = tip.x - wrist.x;
-      const dy = tip.y - wrist.y; // negative = pointing up
+      const dy = tip.y - wrist.y;
 
-      // Relaxed angle thresholds so natural poses lock in easily
       if (dy < -0.04 && Math.abs(dy) >= Math.abs(dx) * 0.55) return "vertical";
       if (Math.abs(dx) > 0.04 && Math.abs(dx) >= Math.abs(dy) * 0.85) return "horizontal";
       return "other";
@@ -411,22 +466,69 @@
 
     async function initModel() {
       if (handLandmarker) return;
-      statusPill.textContent = "Loading MediaPipe HandLandmarker...";
+      statusPill.textContent = "Loading hand model...";
       const vision = await FilesetResolver.forVisionTasks(
         "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm"
       );
-      handLandmarker = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath:
-            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-          delegate: "GPU"
+      const modelUrl =
+        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+      try {
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: modelUrl, delegate: "GPU" },
+          runningMode: "VIDEO",
+          numHands: 2,
+          minHandDetectionConfidence: 0.45,
+          minHandPresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45
+        });
+      } catch {
+        // Fallback to CPU delegate for older mobile GPUs
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: modelUrl, delegate: "CPU" },
+          runningMode: "VIDEO",
+          numHands: 2,
+          minHandDetectionConfidence: 0.45,
+          minHandPresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45
+        });
+      }
+    }
+
+    function stopStream() {
+      running = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+    }
+
+    async function startCamera() {
+      const isPortrait = window.innerHeight > window.innerWidth;
+      const constraints = {
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: isPortrait ? 720 : 1280 },
+          height: { ideal: isPortrait ? 1280 : 720 }
         },
-        runningMode: "VIDEO",
-        numHands: 2,
-        minHandDetectionConfidence: 0.45,
-        minHandPresenceConfidence: 0.45,
-        minTrackingConfidence: 0.45
-      });
+        audio: false
+      };
+
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+      video.srcObject = stream;
+      video.classList.toggle("mirrored", facingMode === "user");
+      await video.play();
+
+      placeholder.style.display = "none";
+      running = true;
+      lastVideoTime = -1;
+      stopBtn.disabled = false;
+      flipBtn.disabled = false;
+      statusPill.textContent = `Live • ${audioSourceName}`;
+      statusPill.classList.add("ready");
+      detectLoop();
     }
 
     function detectLoop() {
@@ -445,7 +547,6 @@
         const hands = results.landmarks || [];
         const { active: rawMatch, orientations } = isHuzzPose(hands);
 
-        // Brief 4-frame grace window so landmark flickers don't cut off or double-fire
         let huzzDetected = rawMatch;
         if (rawMatch) {
           missFrames = 0;
@@ -454,10 +555,13 @@
           huzzDetected = true;
         }
 
-        // Mirror canvas drawing to match mirrored video
+        const isMirrored = facingMode === "user";
+
         ctx.save();
-        ctx.scale(-1, 1);
-        ctx.translate(-canvas.width, 0);
+        if (isMirrored) {
+          ctx.scale(-1, 1);
+          ctx.translate(-canvas.width, 0);
+        }
 
         const drawingUtils = new DrawingUtils(ctx);
         for (const lm of hands) {
@@ -473,11 +577,12 @@
         }
         ctx.restore();
 
-        // Draw unmirrored hand orientation labels
+        // Draw unmirrored hand labels
         ctx.font = "bold 16px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.fillStyle = huzzDetected ? "#00ff66" : "#dce7f3";
         hands.forEach((lm, idx) => {
-          const x = (1 - lm[WRIST].x) * canvas.width - 35;
+          const xNorm = isMirrored ? 1 - lm[WRIST].x : lm[WRIST].x;
+          const x = xNorm * canvas.width - 35;
           const y = lm[WRIST].y * canvas.height + 26;
           ctx.fillText(orientations[idx].toUpperCase(), Math.max(10, x), Math.min(canvas.height - 10, y));
         });
@@ -487,6 +592,7 @@
           if (!wasHuzzActive) {
             triggerCount++;
             playHuzzAudio();
+            if (navigator.vibrate) navigator.vibrate(120);
           }
         } else {
           banner.classList.remove("active");
@@ -501,43 +607,41 @@
 
     startBtn.addEventListener("click", async () => {
       startBtn.disabled = true;
-      // Unlock Web Audio right inside the user click gesture (critical for Safari)
       ensureAudioContext();
       if (!audioLoadPromise) audioLoadPromise = loadRepoAudio();
 
       try {
         await Promise.all([initModel(), audioLoadPromise]);
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: false
-        });
-        video.srcObject = stream;
-        await video.play();
-        placeholder.style.display = "none";
-        running = true;
-        stopBtn.disabled = false;
-        statusPill.textContent = `Live • Audio: ${audioSourceName}`;
-        statusPill.classList.add("ready");
-        detectLoop();
+        await startCamera();
       } catch (err) {
         statusPill.textContent = `Camera error: ${err.message}`;
         startBtn.disabled = false;
       }
     });
 
-    stopBtn.addEventListener("click", () => {
-      running = false;
-      if (rafId) cancelAnimationFrame(rafId);
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-        stream = null;
+    flipBtn.addEventListener("click", async () => {
+      if (!running) return;
+      flipBtn.disabled = true;
+      stopStream();
+      facingMode = facingMode === "user" ? "environment" : "user";
+      try {
+        await startCamera();
+      } catch (err) {
+        // Revert if device only has one camera
+        facingMode = facingMode === "user" ? "environment" : "user";
+        statusPill.textContent = `Flip failed: ${err.message}`;
+        await startCamera().catch(() => {});
       }
-      video.srcObject = null;
+    });
+
+    stopBtn.addEventListener("click", () => {
+      stopStream();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       banner.classList.remove("active");
       placeholder.style.display = "flex";
       startBtn.disabled = false;
       stopBtn.disabled = true;
+      flipBtn.disabled = true;
       wasHuzzActive = false;
       missFrames = 0;
       statusPill.textContent = "Stopped";
