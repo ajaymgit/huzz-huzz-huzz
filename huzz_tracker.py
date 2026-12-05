@@ -1,8 +1,9 @@
-"""HUZZ HUZZ HUZZ! Hand-Gesture Recognition Tracker.
+"""HUZZ HUZZ HUZZ! Two-Hand Gesture Recognition Tracker.
 
-Detects a raised hand / open palm (index and middle fingers raised above their
-middle joints) using OpenCV and MediaPipe Tasks (HandLandmarker), displaying a
-bold green overlay and printing to the console once per gesture raise.
+Tracks up to two hands simultaneously using OpenCV and MediaPipe Tasks
+(HandLandmarker). Triggers a bold green "HUZZ HUZZ HUZZ!" overlay, a console
+print, and pygame audio playback (huzz_huzz_huzz.mp3 or huzz.mp3) whenever a
+hand raises its index and middle fingers above their middle joints.
 """
 
 from pathlib import Path
@@ -13,15 +14,15 @@ import urllib.request
 import cv2
 import mediapipe as mp
 from mediapipe.tasks.python import BaseOptions, vision
+import pygame
 
-# Optional sound alert: uncomment the line below to enable pygame audio playback
-# import pygame
-
+BASE_DIR = Path(__file__).resolve().parent
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
     "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 )
-MODEL_PATH = Path(__file__).resolve().parent / "hand_landmarker.task"
+MODEL_PATH = BASE_DIR / "hand_landmarker.task"
+SOUND_CANDIDATES = (BASE_DIR / "huzz_huzz_huzz.mp3", BASE_DIR / "huzz.mp3")
 
 # MediaPipe Hand Landmark indices
 INDEX_FINGER_PIP = 6
@@ -37,6 +38,27 @@ def ensure_model_downloaded() -> Path:
         urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
         print("Download complete.")
     return MODEL_PATH
+
+
+def load_huzz_sound():
+    """Initialize pygame mixer and load huzz_huzz_huzz.mp3 or huzz.mp3 if present."""
+    sound_path = next((p for p in SOUND_CANDIDATES if p.exists()), None)
+    if sound_path is None:
+        print(
+            "Note: No sound file found. Place 'huzz_huzz_huzz.mp3' or 'huzz.mp3' "
+            f"in {BASE_DIR} to enable audio alerts.",
+            file=sys.stderr,
+        )
+        return None
+
+    try:
+        pygame.mixer.init()
+        sound = pygame.mixer.Sound(str(sound_path))
+        print(f"Loaded sound alert: {sound_path.name}")
+        return sound
+    except pygame.error as exc:
+        print(f"Warning: Could not load audio file {sound_path.name}: {exc}", file=sys.stderr)
+        return None
 
 
 def is_huzz_gesture(hand_landmarks) -> bool:
@@ -55,18 +77,15 @@ def is_huzz_gesture(hand_landmarks) -> bool:
 
 def main() -> None:
     model_path = ensure_model_downloaded()
-
-    # Optional sound alert setup (place huzz.mp3 in this directory and uncomment):
-    # pygame.mixer.init()
-    # huzz_sound = pygame.mixer.Sound("huzz.mp3")
+    huzz_sound = load_huzz_sound()
 
     options = vision.HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(model_path)),
         running_mode=vision.RunningMode.VIDEO,
         num_hands=2,
-        min_hand_detection_confidence=0.7,
-        min_hand_presence_confidence=0.6,
-        min_tracking_confidence=0.6,
+        min_hand_detection_confidence=0.5,
+        min_hand_presence_confidence=0.5,
+        min_tracking_confidence=0.5,
     )
 
     cap = cv2.VideoCapture(0)
@@ -74,7 +93,7 @@ def main() -> None:
         print("Error: Could not open the default webcam.", file=sys.stderr)
         sys.exit(1)
 
-    was_huzz_active = False
+    prev_raised_hands_count = 0
     last_timestamp_ms = -1
 
     landmarker = vision.HandLandmarker.create_from_options(options)
@@ -88,6 +107,7 @@ def main() -> None:
 
             # Mirror flip horizontally for a natural webcam view.
             frame = cv2.flip(frame, 1)
+            frame_h, frame_w = frame.shape[:2]
 
             # MediaPipe Tasks expects an SRGB mp.Image with strictly increasing timestamps.
             rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -100,10 +120,11 @@ def main() -> None:
 
             results = landmarker.detect_for_video(mp_image, timestamp_ms)
 
-            huzz_detected = False
+            total_hands = len(results.hand_landmarks) if results.hand_landmarks else 0
+            raised_hands_count = 0
 
             if results.hand_landmarks:
-                for hand_landmarks in results.hand_landmarks:
+                for idx, hand_landmarks in enumerate(results.hand_landmarks):
                     vision.drawing_utils.draw_landmarks(
                         frame,
                         hand_landmarks,
@@ -111,30 +132,68 @@ def main() -> None:
                         vision.drawing_styles.get_default_hand_landmarks_style(),
                         vision.drawing_styles.get_default_hand_connections_style(),
                     )
-                    if is_huzz_gesture(hand_landmarks):
-                        huzz_detected = True
 
-            if huzz_detected:
-                # Display bold green "HUZZ HUZZ HUZZ!" overlay on the video feed.
+                    raised = is_huzz_gesture(hand_landmarks)
+                    if raised:
+                        raised_hands_count += 1
+
+                    # Label each tracked hand near its wrist.
+                    hand_label = f"Hand {idx + 1}"
+                    if results.handedness and idx < len(results.handedness) and results.handedness[idx]:
+                        hand_label = results.handedness[idx][0].category_name
+                    wrist = hand_landmarks[0]
+                    label_x = max(10, min(frame_w - 150, int(wrist.x * frame_w) - 30))
+                    label_y = max(30, min(frame_h - 10, int(wrist.y * frame_h) + 30))
+                    cv2.putText(
+                        frame,
+                        f"{hand_label}: {'HUZZ' if raised else 'Ready'}",
+                        (label_x, label_y),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.7,
+                        (0, 255, 0) if raised else (200, 200, 200),
+                        2,
+                        cv2.LINE_AA,
+                    )
+
+            # Status bar showing live two-hand tracking count.
+            cv2.putText(
+                frame,
+                f"Hands tracked: {total_hands}/2 | Raised: {raised_hands_count}/2",
+                (20, frame_h - 20),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (255, 255, 255),
+                2,
+                cv2.LINE_AA,
+            )
+
+            if raised_hands_count > 0:
+                overlay_text = (
+                    "HUZZ HUZZ HUZZ! (2 HANDS)"
+                    if raised_hands_count == 2
+                    else "HUZZ HUZZ HUZZ!"
+                )
                 cv2.putText(
                     frame,
-                    "HUZZ HUZZ HUZZ!",
+                    overlay_text,
                     (40, 80),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    1.6,
+                    1.4 if raised_hands_count == 2 else 1.6,
                     (0, 255, 0),
                     4,
                     cv2.LINE_AA,
                 )
 
-                # Print to the console (and optionally play sound) once per gesture raise.
-                if not was_huzz_active:
-                    print("HUZZ HUZZ HUZZ!", flush=True)
-                    # huzz_sound.play()
+                # Trigger once each time a new hand is raised (hand 1 or hand 2).
+                if raised_hands_count > prev_raised_hands_count:
+                    print(overlay_text, flush=True)
+                    if huzz_sound is not None:
+                        huzz_sound.stop()
+                        huzz_sound.play()
 
-            was_huzz_active = huzz_detected
+            prev_raised_hands_count = raised_hands_count
 
-            cv2.imshow("HUZZ HUZZ HUZZ! Hand Gesture Tracker", frame)
+            cv2.imshow("HUZZ HUZZ HUZZ! Two-Hand Gesture Tracker", frame)
 
             # Exit cleanly when 'q' is pressed.
             if cv2.waitKey(1) & 0xFF == ord("q"):
@@ -143,7 +202,8 @@ def main() -> None:
         landmarker.close()
         cap.release()
         cv2.destroyAllWindows()
-        # pygame.mixer.quit()
+        if pygame.mixer.get_init():
+            pygame.mixer.quit()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
-# HUZZ HUZZ HUZZ! Hand-Gesture Tracker
+# HUZZ HUZZ HUZZ! Two-Hand Gesture Tracker
 
-A real-time Python hand-gesture recognition app powered by OpenCV and MediaPipe. Raise your hand (with your index and middle fingers raised above their middle joints) in front of your webcam to trigger a bold green **"HUZZ HUZZ HUZZ!"** overlay, a one-time console alert per raise, and an optional sound effect.
+A real-time Python two-hand gesture recognition app powered by OpenCV, MediaPipe Tasks (`HandLandmarker`), and Pygame. Raise one or both hands (with your index and middle fingers raised above their middle joints) in front of your webcam to trigger a bold green **"HUZZ HUZZ HUZZ!"** overlay, a console alert, and automatic MP3 sound playback.
 
 ## Prerequisites
 
@@ -37,20 +37,14 @@ Run the tracker:
 python3 huzz_tracker.py
 ```
 
-- Your webcam feed opens with a horizontal mirror flip and real-time MediaPipe hand landmarks.
-- Raise your hand or show an open palm so that your **index** and **middle** fingertips are above their middle (PIP) joints to display **"HUZZ HUZZ HUZZ!"** on screen and print it once to the console.
-- Lower your fingers and raise them again to trigger another alert.
+- On first run, the script automatically downloads the official MediaPipe `hand_landmarker.task` model.
+- Tracks **both hands** simultaneously with real-time landmarks, per-hand labels, and a live `Hands tracked: X/2` counter.
+- Raise your **index** and **middle** fingertips above their middle (PIP) joints on one or both hands to display **"HUZZ HUZZ HUZZ!"** (or **"HUZZ HUZZ HUZZ! (2 HANDS)"**), print to the console, and play your sound clip once per raise.
 - Press **`q`** in the video window to exit cleanly.
 
-## Adding a Custom `huzz.mp3` Sound Alert
+## Custom Sound Alert (`huzz_huzz_huzz.mp3` or `huzz.mp3`)
 
-`huzz_tracker.py` includes ready-to-use `pygame` audio lines that are commented out by default:
+Audio playback is enabled automatically:
 
-1. Place your custom audio file named `huzz.mp3` in the `HUZZ HUZZ HUZZ` directory (alongside `huzz_tracker.py`).
-2. Open `huzz_tracker.py` and uncomment the five `pygame` lines:
-   - `import pygame`
-   - `pygame.mixer.init()`
-   - `huzz_sound = pygame.mixer.Sound("huzz.mp3")`
-   - `huzz_sound.play()`
-   - `pygame.mixer.quit()`
-3. Run `python3 huzz_tracker.py` again. Each time you raise your hand into the gesture, `huzz.mp3` will play once.
+1. Place `huzz_huzz_huzz.mp3` (or `huzz.mp3`) in the `HUZZ HUZZ HUZZ` directory alongside `huzz_tracker.py`.
+2. Run `python3 huzz_tracker.py`—the clip will automatically load and play each time you raise a hand into the gesture.
